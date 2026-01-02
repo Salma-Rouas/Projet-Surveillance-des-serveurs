@@ -1,20 +1,42 @@
 import smtplib
+import time
+from email.message import EmailMessage
 from db import get_connection
 
-def send_email_alert(alert_id, message):
-    sender = "salma.rouas.23@ump.ac.ma"
-    password = "qija zhsk irln lgkz"
-    receiver = "zakaria.ghaddari.ensao@ump.ac.ma"
+def send_alert_email(subject, message):
+    msg = EmailMessage()
+    msg.set_content(message)
+    msg['Subject'] = subject
+    msg['From'] = "salma.rouas.23@ump.ac.ma"
+    msg['To'] = "zakaria.ghaddari.ensao@ump.ac.ma"
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+            smtp.login("salma.rouas.23@ump.ac.ma", "qija zhsk irln lgkz")
+            smtp.send_message(msg)
+        print(f"[{time.strftime('%H:%M:%S')}] Email envoyé : {subject}")
+    except Exception as e:
+        print(f"Erreur envoi email : {e}")
 
-    server = smtplib.SMTP("smtp.gmail.com", 587)
-    server.starttls()
-    server.login(sender, password)
-    server.sendmail(sender, receiver, message)
-    server.quit()
+def monitor_for_emails():
+    while True:
+        db = None
+        try:
+            db = get_connection()
+            cursor = db.cursor(dictionary=True)
+            cursor.execute("SELECT * FROM alerts WHERE sent = FALSE")
+            pending_alerts = cursor.fetchall()
 
-    db = get_connection()
-    cursor = db.cursor()
-    cursor.execute("UPDATE alerts SET sent=TRUE WHERE id=%s", (alert_id,))
-    db.commit()
-    cursor.close()
-    db.close()
+            for alert in pending_alerts:
+                send_alert_email(f"Alerte Serveur {alert['server_id']}", alert['message'])
+                cursor.execute("UPDATE alerts SET sent = TRUE WHERE id = %s", (alert['id'],))
+            db.commit()
+        except Exception as e:
+            print(f"Erreur boucle email : {e}")
+            if db: db.rollback()
+        finally:
+            if db: db.close() 
+        time.sleep(30)
+
+if __name__ == "__main__":
+    print("Démarrage du service d'alerte email...")
+    monitor_for_emails()
